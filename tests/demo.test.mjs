@@ -274,3 +274,22 @@ test("Sonnet requests turn on server-side refusal fallback", async () => {
   assert.match(requests[0].headers["anthropic-beta"] || "", /server-side-fallback-2026-07-01/);
   await close();
 });
+
+test("an image-only paragraph does not use up a paragraph number", async () => {
+  const { page, close } = await openPage();
+  await upload(page, "img.html", `<h2>A</h2><p>One.</p><p><img src="x.png" alt="Chart"></p><p>Two.</p>`);
+  assert.deepEqual(await ids(page), ["s1", "s1-p1", "s1-img1", "s1-p2"]);
+  await close();
+});
+
+test("the example hybrid working docx is tagged", async () => {
+  const { page, close } = await openPage();
+  await page.setInputFiles("#fileInput", path.join(root, "examples/hybrid-working-policy.docx"));
+  await page.waitForFunction(() => document.getElementById("docName").textContent.endsWith(".docx"));
+  const all = await ids(page);
+  for (const id of ["doc-title", "s2-li4", "s3-1-t1-head", "s3-1-t1-r4", "s4-t1-r5", "s5-img1", "s5-li4", "s5-p2", "s9-p1"]) {
+    assert.ok(all.includes(id), `missing ${id}`);
+  }
+  assert.ok(!all.includes("s5-p3"));
+  await close();
+});
