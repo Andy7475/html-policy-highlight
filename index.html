@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask the Policy</title>
+<meta name="description" content="Demo: when a policy is HTML with an ID on every element, AI answers can cite and highlight the exact paragraph or table row.">
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --text: #1d2330;
+    --muted: #5b6474;
+    --border: #dde1e7;
+    --accent: #2457c5;
+    --accent-text: #ffffff;
+    --hl-bg: #fff2a8;
+    --hl-border: #e0a800;
+    --badge-bg: #e8eefc;
+    --badge-text: #2457c5;
+    --bad-bg: #fde8e8;
+    --bad-text: #a51d1d;
+    --ok-bg: #e6f4ea;
+    --ok-text: #1e6b34;
+    --code-bg: #f1f3f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151b;
+      --panel: #1b1f27;
+      --text: #e6e9ef;
+      --muted: #9aa3b2;
+      --border: #2e3440;
+      --accent: #6d9bff;
+      --accent-text: #0b1020;
+      --hl-bg: #4a3f00;
+      --hl-border: #e0b400;
+      --badge-bg: #23304d;
+      --badge-text: #9dbbff;
+      --bad-bg: #3d1a1a;
+      --bad-text: #ff9b9b;
+      --ok-bg: #173323;
+      --ok-text: #8fd6a5;
+      --code-bg: #232833;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12151b; --panel: #1b1f27; --text: #e6e9ef; --muted: #9aa3b2; --border: #2e3440;
+    --accent: #6d9bff; --accent-text: #0b1020; --hl-bg: #4a3f00; --hl-border: #e0b400;
+    --badge-bg: #23304d; --badge-text: #9dbbff; --bad-bg: #3d1a1a; --bad-text: #ff9b9b;
+    --ok-bg: #173323; --ok-text: #8fd6a5; --code-bg: #232833;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header.top {
+    padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--panel);
+    display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between;
+  }
+  header.top h1 { font-size: 18px; margin: 0; }
+  header.top .sub { color: var(--muted); font-size: 13px; }
+  .settings { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .settings input[type=password] { width: 230px; max-width: 100%; }
+  input, select, button, textarea {
+    font: inherit; color: var(--text); background: var(--panel);
+    border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px;
+  }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:disabled { opacity: .6; cursor: default; }
+  .keystate { font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+  .keystate.ok { background: var(--ok-bg); color: var(--ok-text); }
+  .keystate.missing { background: var(--bad-bg); color: var(--bad-text); }
+
+  main {
+    flex: 1; min-height: 0;
+    display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+  }
+  .pane { min-height: 0; display: flex; flex-direction: column; }
+  .pane + .pane { border-left: 1px solid var(--border); }
+  .toolbar {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel);
+  }
+  .toolbar .docname { font-weight: 600; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .toolbar label.toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .scroll { overflow: auto; flex: 1; min-height: 0; }
+
+  /* The policy document */
+  #doc { padding: 16px 24px 48px 24px; max-width: 820px; }
+  #doc h1 { font-size: 26px; } #doc h2 { font-size: 20px; margin-top: 1.6em; } #doc h3 { font-size: 16px; }
+  #doc img { max-width: 100%; height: auto; }
+  #doc table { border-collapse: collapse; width: 100%; margin: 1em 0; font-size: 14px; }
+  #doc th, #doc td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+  #doc th { background: var(--code-bg); }
+  #doc pre { background: var(--code-bg); padding: 10px; overflow: auto; }
+  #doc [data-chunk] { scroll-margin: 80px; border-radius: 4px; transition: background-color .3s; }
+  #doc .hl:not(tr), #doc tr.hl > * { background: var(--hl-bg); }
+  #doc .hl:not(tr) { box-shadow: -4px 0 0 var(--hl-border); }
+  #doc tr.hl > :first-child { box-shadow: inset 4px 0 0 var(--hl-border); }
+  #doc .pulse:not(tr), #doc tr.pulse > * { animation: pulse 1s ease-out 2; }
+  @keyframes pulse { 50% { background: var(--hl-border); } }
+  .id-badge { display: none; }
+  .show-ids .id-badge {
+    display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 4px;
+    font: 11px/18px ui-monospace, SFMono-Regular, Menlo, monospace; vertical-align: 2px;
+    background: var(--badge-bg); color: var(--badge-text); font-weight: 500;
+  }
+  .show-ids [data-chunk] { outline: 1px dashed var(--border); outline-offset: 2px; }
+
+  /* Q&A pane */
+  .qa { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  form.ask { display: flex; flex-direction: column; gap: 8px; }
+  form.ask textarea { resize: vertical; min-height: 64px; }
+  form.ask .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .examples { display: flex; flex-wrap: wrap; gap: 6px; }
+  .examples button { font-size: 13px; padding: 3px 9px; border-radius: 999px; }
+  .card { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); padding: 12px 14px; }
+  .card.answer { cursor: pointer; }
+  .card.answer.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .card .q { font-weight: 600; margin-bottom: 6px; }
+  .card .a { white-space: pre-wrap; }
+  .card .meta { margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .cite {
+    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 5px; margin: 0 1px;
+    border-radius: 4px; border: 1px solid transparent; background: var(--badge-bg); color: var(--badge-text);
+  }
+  .cite.invalid { background: var(--bad-bg); color: var(--bad-text); text-decoration: line-through; cursor: help; }
+  .warn { margin-top: 8px; font-size: 13px; color: var(--bad-text); background: var(--bad-bg); padding: 6px 8px; border-radius: 6px; }
+  .error { color: var(--bad-text); background: var(--bad-bg); padding: 8px 10px; border-radius: 6px; }
+  details { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); padding: 8px 12px; }
+  details summary { cursor: pointer; font-weight: 600; }
+  details ul { padding-left: 20px; margin: 8px 0; }
+  #chunkList { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; max-height: 320px; overflow: auto; background: var(--code-bg); padding: 8px; border-radius: 6px; }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  @media (max-width: 860px) {
+    body { height: auto; display: block; }
+    main { display: flex; flex-direction: column; }
+    .pane + .pane { border-left: 0; border-top: 1px solid var(--border); }
+    .pane.docpane .scroll { max-height: 60vh; }
+    #doc { padding: 12px 16px 32px; }
+    .settings input[type=password] { width: 100%; }
+    .settings { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Ask the Policy</h1>
+    <div class="sub">Why policies should be HTML: every element gets an ID, so AI answers can cite and highlight the exact clause.</div>
+  </div>
+  <div class="settings">
+    <label class="sr-only" for="apiKey">Anthropic API key</label>
+    <input id="apiKey" type="password" placeholder="Anthropic API key (sk-ant-…)" autocomplete="off" spellcheck="false">
+    <button id="saveKey" type="button">Save key</button>
+    <span id="keyState" class="keystate missing">No key</span>
+    <label class="sr-only" for="model">Model</label>
+    <select id="model">
+      <option value="claude-sonnet-5-5" selected>Sonnet 5.5</option>
+      <option value="claude-haiku-5-5">Haiku 5.5</option>
+      <option value="claude-opus-5-5">Opus 5.5</option>
+    </select>
+  </div>
+</header>
+
+<main>
+  <section class="pane docpane" aria-label="Policy document">
+    <div class="toolbar">
+      <span class="docname" id="docName">Loading…</span>
+      <button id="loadSample" type="button">Load sample</button>
+      <label class="sr-only" for="fileInput">Upload a policy</label>
+      <input id="fileInput" type="file" accept=".docx,.md,.markdown,.html,.htm,.txt" hidden>
+      <button id="uploadBtn" type="button">Upload .docx / .md / .html</button>
+      <label class="toggle"><input id="showIds" type="checkbox"> Show chunks</label>
+      <button id="download" type="button">Download tagged HTML</button>
+      <span class="muted" id="chunkCount"></span>
+    </div>
+    <div class="scroll" id="docScroll">
+      <div id="loadError" class="error" hidden style="margin:16px"></div>
+      <article id="doc"></article>
+    </div>
+  </section>
+
+  <section class="pane" aria-label="Questions and answers">
+    <div class="scroll">
+      <div class="qa">
+        <details id="why">
+          <summary>Why HTML?</summary>
+          <ul>
+            <li><b>Every element has an address.</b> The page gives each heading, paragraph, list item, image and table row an ID such as <code>s3-2-p1</code>. That ID is the chunk boundary, so nothing has to guess where to split the text.</li>
+            <li><b>Citations can be checked.</b> The model can only cite IDs. The page checks each one against the document and flags any it made up.</li>
+            <li><b>Tables keep their meaning.</b> Each row is a chunk with its column headers attached, so "the London hotel limit" lands on one row.</li>
+            <li><b>Links go to the clause.</b> Anyone can link to <code>policy.html#s4-t1-r1</code>. A PDF only gives you "page 4". Markdown has no IDs on paragraphs or table rows.</li>
+          </ul>
+          <div class="muted">Turn on <b>Show chunks</b> to see the IDs, and open the list below to see exactly what is sent to the model.</div>
+        </details>
+
+        <form class="ask" id="askForm">
+          <label for="question"><b>Ask a question about the document</b></label>
+          <textarea id="question" placeholder="e.g. What is the hotel limit in London?"></textarea>
+          <div class="examples" id="examples">
+            <button type="button">What is the hotel limit in London?</button>
+            <button type="button">Can I claim for a glass of wine with dinner?</button>
+            <button type="button">When do I need director approval?</button>
+            <button type="button">What is the parental leave entitlement?</button>
+          </div>
+          <div class="row">
+            <button class="primary" id="askBtn" type="submit">Ask</button>
+            <span id="status" class="muted" aria-live="polite"></span>
+          </div>
+        </form>
+
+        <div id="history"></div>
+
+        <details>
+          <summary>Chunks sent to the model (<span id="chunkCount2">0</span>)</summary>
+          <p class="muted">This is the whole document as the model sees it: one line per element, with its ID. A retrieval (RAG) pipeline would index these same chunks.</p>
+          <div id="chunkList"></div>
+        </details>
+
+        <p class="muted">Your API key is stored only in this browser (localStorage) and is sent only to api.anthropic.com. Use a key with a low spend limit. Each question is sent on its own, with the whole document.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<template id="sampleDoc">
+<h1>Expenses &amp; Travel Policy</h1>
+<p>Fernhill Group (a fictional organisation). Version 3.1, effective 1 April 2026. Policy owner: Head of Finance.</p>
+
+<h2>1. Purpose and scope</h2>
+<p>This policy explains which business expenses Fernhill Group will repay, the limits that apply, and how to make a claim.</p>
+<p>It applies to all employees, contractors and volunteers who spend money on the organisation's behalf. Board members follow the separate Trustee Expenses Policy.</p>
+
+<h2>2. Principles</h2>
+<ul>
+  <li>Spend the organisation's money as carefully as you would your own.</li>
+  <li>Choose the cheapest option that is reasonable for the journey or task.</li>
+  <li>Get approval from your line manager before you book any overnight stay.</li>
+  <li>Keep an itemised receipt for every expense you claim.</li>
+</ul>
+
+<h2>3. Travel</h2>
+<h3>3.1 Booking travel</h3>
+<p>Book all rail, air and hotel travel through the approved travel portal, at least 14 days in advance where possible.</p>
+<p>If the portal cannot book what you need, you may book directly and claim the cost back, but you must explain why in your claim.</p>
+
+<h3>3.2 Rail and air</h3>
+<p>Rail travel must be standard class. First class is allowed only when the journey is longer than three hours each way and you have your line manager's approval in advance.</p>
+<p>Air travel is allowed only when the same journey by rail would take more than five hours. All flights must be economy class.</p>
+
+<h3>3.3 Using your own vehicle</h3>
+<p>We repay business mileage in your own car at 45p per mile for the first 10,000 miles in a tax year and 25p per mile after that. Bicycle mileage is repaid at 20p per mile.</p>
+<p>Travel between your home and your usual place of work is not business mileage and cannot be claimed.</p>
+
+<h2>4. Accommodation and meals</h2>
+<p>The limits below are the most we will repay. They include VAT. If you spend more than a limit, you pay the difference yourself unless the Head of Finance agrees otherwise in writing.</p>
+<table>
+  <thead>
+    <tr><th>Expense</th><th>Location</th><th>Limit</th><th>Conditions</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Hotel, per night (room only)</td><td>London</td><td>£200</td><td>Line manager approval before booking</td></tr>
+    <tr><td>Hotel, per night (room only)</td><td>Other UK locations</td><td>£130</td><td>Line manager approval before booking</td></tr>
+    <tr><td>Hotel, per night (room only)</td><td>Outside the UK</td><td>£180</td><td>Director approval before booking</td></tr>
+    <tr><td>Breakfast</td><td>Anywhere</td><td>£12</td><td>Only if not included in the room rate</td></tr>
+    <tr><td>Lunch</td><td>Anywhere</td><td>£15</td><td>Only when away from your usual workplace for more than 5 hours</td></tr>
+    <tr><td>Evening meal</td><td>Anywhere</td><td>£35</td><td>Only when staying overnight or returning home after 8pm</td></tr>
+  </tbody>
+</table>
+<p>Alcohol is never repaid, including when it is part of a meal. Ask for alcohol to be shown separately on the receipt so that it can be taken off the claim.</p>
+
+<h2>5. Making a claim</h2>
+<p><img data-sample-figure alt="Flowchart of the claim process: 1. You submit the claim in the finance system. 2. Your line manager approves it. 3. Finance checks the receipts. 4. You are paid in the next payroll run."></p>
+<ol>
+  <li>Submit your claim in the finance system within 60 days of spending the money. Claims older than 60 days will not be paid.</li>
+  <li>Attach a clear photo or scan of an itemised receipt for each item.</li>
+  <li>Your line manager must approve the claim. Claims over £500 in total also need approval from a director.</li>
+  <li>Approved claims are paid with your next monthly salary, as long as they are approved by the 20th of the month.</li>
+</ol>
+
+<h2>6. What we will not pay for</h2>
+<ul>
+  <li>Alcohol, tobacco and personal entertainment, such as films in a hotel room.</li>
+  <li>Parking fines, speeding fines and other penalties.</li>
+  <li>Upgrades to travel or accommodation that were not approved in advance.</li>
+  <li>Items without a receipt, unless the item cost less than £10 and you explain why there is no receipt.</li>
+</ul>
+
+<h2>7. Breaking this policy</h2>
+<p>A false or exaggerated claim is treated as gross misconduct under the Disciplinary Policy and may be reported to the police.</p>
+<p>If you are unsure whether something can be claimed, ask the Finance team before you spend the money.</p>
+</template>
+
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.4.17/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@18.2.0/lib/marked.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.13.0/mammoth.browser.min.js"></script>
+<script type="module">
+import Anthropic from "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm";
+
+const $ = (id) => document.getElementById(id);
+const doc = $("doc");
+const KEY_STORE = "ask-policy:apiKey";
+const MODEL_STORE = "ask-policy:model";
+const FALLBACK_MODELS = new Set(["claude-sonnet-5-5", "claude-opus-5-5"]);
+
+const state = { name: "", chunks: [], ids: new Set(), history: [], activeIndex: -1 };
+
+/* ---------- Storage (may be unavailable) ---------- */
+function store(key, value) {
+  try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch {}
+}
+function load(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+/* ---------- Sample figure (inline SVG flowchart) ---------- */
+function sampleFigureSrc() {
+  const steps = ["You submit", "Line manager approves", "Finance checks", "Paid in payroll"];
+  const w = 170, gap = 30, h = 60;
+  let parts = "";
+  steps.forEach((s, i) => {
+    const x = 10 + i * (w + gap);
+    parts += `<rect x="${x}" y="20" width="${w}" height="${h}" rx="10" fill="#e8eefc" stroke="#2457c5" stroke-width="2"/>`;
+    parts += `<text x="${x + w / 2}" y="${20 + h / 2 + 5}" font-family="sans-serif" font-size="15" text-anchor="middle" fill="#1d2330">${i + 1}. ${s}</text>`;
+    if (i < steps.length - 1) {
+      const ax = x + w + 4;
+      parts += `<path d="M${ax} 50 H${ax + gap - 10}" stroke="#2457c5" stroke-width="2" marker-end="url(#a)"/>`;
+    }
+  });
+  const total = 20 + steps.length * w + (steps.length - 1) * gap;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="100" viewBox="0 0 ${total} 100"><defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#2457c5"/></marker></defs><rect width="100%" height="100%" fill="#ffffff"/>${parts}</svg>`;
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
+
+/* ---------- Ingest: file -> sanitised HTML ---------- */
+function sanitize(html) {
+  return DOMPurify.sanitize(html, { FORBID_TAGS: ["style", "script", "form", "input", "button", "iframe"], FORBID_ATTR: ["style"] });
+}
+
+function bodyOf(html) {
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  return parsed.body ? parsed.body.innerHTML : html;
+}
+
+async function fileToHtml(file) {
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".docx")) {
+    const result = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+    return result.value;
+  }
+  const text = await file.text();
+  if (name.endsWith(".md") || name.endsWith(".markdown") || name.endsWith(".txt")) {
+    return marked.parse(text);
+  }
+  if (name.endsWith(".html") || name.endsWith(".htm")) {
+    return bodyOf(text);
+  }
+  throw new Error("Unsupported file type. Upload a .docx, .md or .html file.");
+}
+
+/* ---------- Tagger: give every citable element an ID ---------- */
+const UNIT_SELECTOR = "h1,h2,h3,h4,h5,h6,p,li,img,tr,pre,dt,dd,figcaption,blockquote";
+const CONTAINER_UNITS = "li,tr,pre,dt,dd,figcaption,blockquote";
+const TYPE_INFO = {
+  P: ["p", "paragraph"], LI: ["li", "list item"], IMG: ["img", "image"], PRE: ["code", "code block"],
+  DT: ["dt", "term"], DD: ["dd", "definition"], FIGCAPTION: ["cap", "caption"], BLOCKQUOTE: ["q", "quote"],
+};
+
+const clean = (s) => s.replace(/\s+/g, " ").trim();
+
+function ownText(el) {
+  if (el.tagName === "IMG") return clean(el.getAttribute("alt") || "");
+  const copy = el.cloneNode(true);
+  if (el.tagName === "LI") copy.querySelectorAll("ul,ol").forEach((n) => n.remove());
+  // Images inside a paragraph are chunks of their own; inside a list item or row they are part of it.
+  copy.querySelectorAll("img").forEach((img) =>
+    el.tagName === "P" ? img.remove() : img.replaceWith(` [image: ${img.getAttribute("alt") || "no description"}] `));
+  return clean(copy.textContent || "");
+}
+
+function isUnit(el) {
+  if (el.tagName === "LI" || el.tagName === "TR" || /^H[1-6]$/.test(el.tagName)) return true;
+  // A paragraph or image inside a list item, row, quote, etc. belongs to that unit.
+  return !el.parentElement.closest(CONTAINER_UNITS);
+}
+
+function tagDocument(root) {
+  const used = new Set();
+  const unique = (id) => {
+    let out = id, n = 2;
+    while (used.has(out)) out = `${id}-${n++}`;
+    used.add(out);
+    return out;
+  };
+  // Existing IDs are kept; reserve them first so generated IDs never collide.
+  root.querySelectorAll("[id]").forEach((el) => {
+    if (used.has(el.id)) el.id = unique(el.id); else used.add(el.id);
+  });
+
+  const headings = [...root.querySelectorAll("h1,h2,h3,h4,h5,h6")];
+  let levels = [...new Set(headings.map((h) => +h.tagName[1]))].sort();
+  let titleLevel = null;
+  // A single top-level heading is the document title; numbering starts below it.
+  if (levels.length > 1 && headings.filter((h) => +h.tagName[1] === levels[0]).length === 1) {
+    titleLevel = levels.shift();
+  }
+
+  const counters = levels.map(() => 0);
+  let section = "";            // e.g. "s3-2"; "" when the document has no headings
+  let sectionTitle = "";
+  let typeCount = {};
+  const tableIds = new Map();  // table element -> { id, rows }
+  let tableCount = 0;
+  const chunks = [];
+
+  const local = (prefix, n) => (section ? `${section}-${prefix}${n}` : `${prefix}-${n}`);
+  if (headings.length) section = "s0";
+
+  for (const el of root.querySelectorAll(UNIT_SELECTOR)) {
+    if (!isUnit(el)) continue;
+    const tag = el.tagName;
+    let type, id;
+
+    if (/^H[1-6]$/.test(tag)) {
+      const level = +tag[1];
+      type = "heading";
+      if (level === titleLevel) {
+        id = "doc-title";
+      } else {
+        const idx = levels.indexOf(level);
+        counters[idx]++;
+        for (let i = idx + 1; i < counters.length; i++) counters[i] = 0;
+        section = "s" + counters.slice(0, idx + 1).join("-");
+        id = section;
+      }
+      sectionTitle = ownText(el);
+      typeCount = {};
+      tableCount = 0;
+    } else if (tag === "TR") {
+      type = "table row";
+      const table = el.closest("table");
+      let t = tableIds.get(table);
+      if (!t) {
+        t = { id: section ? `${section}-t${++tableCount}` : `t-${++tableCount}`, rows: 0, headers: null };
+        tableIds.set(table, t);
+        if (!table.id) table.id = unique(t.id); else t.id = table.id;
+      }
+      const cells = [...el.children].filter((c) => c.tagName === "TD" || c.tagName === "TH");
+      const isHeader = cells.length > 0 && cells.every((c) => c.tagName === "TH");
+      if (isHeader && !t.headers) {
+        t.headers = cells.map((c) => clean(c.textContent));
+        id = `${t.id}-head`;
+      } else {
+        id = `${t.id}-r${++t.rows}`;
+      }
+      const values = cells.map((c) => clean(c.textContent));
+      el._chunkText = !isHeader && t.headers
+        ? values.map((v, i) => `${t.headers[i] || "Column " + (i + 1)}: ${v}`).join("; ")
+        : values.join(" | ");
+      el._badgeHost = cells[0];
+    } else {
+      const [prefix, label] = TYPE_INFO[tag];
+      type = label;
+      typeCount[prefix] = (typeCount[prefix] || 0) + 1;
+      id = local(prefix, typeCount[prefix]);
+    }
+
+    const text = el._chunkText ?? ownText(el);
+    if (!text && tag !== "IMG") continue;   // skip empty paragraphs
+
+    if (el.id) id = el.id; else el.id = unique(id);
+    el.dataset.chunk = type;
+    chunks.push({ id: el.id, type, section: sectionTitle, text: text || "(image with no description)", el });
+  }
+
+  // Badges are inserted after all text has been read, so they never end up in a chunk.
+  for (const c of chunks) {
+    const badge = document.createElement("span");
+    badge.className = "id-badge";
+    badge.textContent = c.id;
+    badge.setAttribute("aria-hidden", "true");
+    const host = c.el._badgeHost || c.el;
+    if (c.el.tagName === "IMG") c.el.before(badge); else host.prepend(badge);
+  }
+  return chunks;
+}
+
+/* ---------- Load a document into the page ---------- */
+function setDocument(html, name) {
+  $("loadError").hidden = true;
+  doc.innerHTML = html;
+  doc.querySelectorAll("img[data-sample-figure]").forEach((img) => (img.src = sampleFigureSrc()));
+  state.name = name;
+  state.chunks = tagDocument(doc);
+  state.ids = new Set(state.chunks.map((c) => c.id));
+  state.history = [];
+  state.activeIndex = -1;
+  $("docName").textContent = name;
+  $("docName").title = name;
+  $("chunkCount").textContent = `${state.chunks.length} chunks`;
+  $("chunkCount2").textContent = state.chunks.length;
+  $("chunkList").textContent = chunksAsPrompt(state.chunks);
+  renderHistory();
+  $("docScroll").scrollTop = 0;
+}
+
+function loadSample() {
+  setDocument($("sampleDoc").innerHTML, "Sample: Expenses & Travel Policy");
+}
+
+async function loadFile(file) {
+  try {
+    const html = sanitize(await fileToHtml(file));
+    setDocument(html, file.name);
+  } catch (err) {
+    $("loadError").textContent = `Could not load "${file.name}": ${err.message || err}`;
+    $("loadError").hidden = false;
+  }
+}
+
+/* ---------- Ask the model ---------- */
+function chunksAsPrompt(chunks) {
+  return chunks.map((c) => `[${c.id}] (${c.type}${c.section && c.type !== "heading" ? `, in "${c.section}"` : ""}) ${c.text}`).join("\n");
+}
+
+const INSTRUCTIONS = `You answer questions about a policy document. The document is given below as chunks, one per line, in the form "[id] (type) text".
+
+Rules:
+- Answer only from the document. Do not use outside knowledge.
+- Put a citation marker such as [s3-2-p1] straight after each statement it supports. Use only IDs that appear in the document, exactly as written.
+- Cite the most specific chunk that supports the statement (for example a table row rather than the table's heading or the section heading).
+- List every ID you cited in "citations".
+- If the document does not answer the question, say that the policy does not cover it, and return an empty citations list.
+- Keep the answer short: one to four sentences, in plain English.`;
+
+const ANSWER_SCHEMA = {
+  type: "object",
+  properties: {
+    answer: { type: "string", description: "The answer, with inline [id] citation markers." },
+    citations: { type: "array", items: { type: "string" }, description: "Every chunk ID cited in the answer." },
+  },
+  required: ["answer", "citations"],
+  additionalProperties: false,
+};
+
+async function askModel(question, model, apiKey) {
+  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 1 });
+  const body = {
+    model,
+    max_tokens: 4000,
+    system: [
+      { type: "text", text: INSTRUCTIONS },
+      // The document is the same for every question, so cache it.
+      { type: "text", text: `<document title="${state.name.replace(/"/g, "'")}">\n${chunksAsPrompt(state.chunks)}\n</document>`, cache_control: { type: "ephemeral" } },
+    ],
+    messages: [{ role: "user", content: question }],
+    output_config: { effort: "low", format: { type: "json_schema", schema: ANSWER_SCHEMA } },
+  };
+
+  let response;
+  if (FALLBACK_MODELS.has(model)) {
+    // Server-side fallback: if a safety classifier declines, the API retries on another model.
+    try {
+      response = await client.beta.messages.create({ ...body, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" });
+    } catch (err) {
+      if (!(err instanceof Anthropic.BadRequestError && /fallback/i.test(err.message))) throw err;
+      response = await client.messages.create(body);
+    }
+  } else {
+    response = await client.messages.create(body);
+  }
+
+  if (response.stop_reason === "refusal") {
+    throw new Error("The model declined to answer this question.");
+  }
+  const texts = response.content.filter((b) => b.type === "text");
+  if (!texts.length) throw new Error("The model returned no answer.");
+  let parsed;
+  try { parsed = JSON.parse(texts[texts.length - 1].text); }
+  catch { throw new Error(response.stop_reason === "max_tokens" ? "The answer was cut off. Try again." : "The model's reply was not in the expected format."); }
+  return { answer: String(parsed.answer || ""), citations: Array.isArray(parsed.citations) ? parsed.citations.map(String) : [], usage: response.usage, model: response.model };
+}
+
+function friendlyError(err) {
+  if (err instanceof Anthropic.AuthenticationError) return "The API key was rejected. Check it and save it again.";
+  if (err instanceof Anthropic.PermissionDeniedError) return "This API key does not have permission to use this model.";
+  if (err instanceof Anthropic.NotFoundError) return "That model was not found for this API key. Try another model.";
+  if (err instanceof Anthropic.RateLimitError) return "Rate limit reached. Wait a moment and try again.";
+  if (err instanceof Anthropic.APIConnectionError) return "Could not reach the Anthropic API. Check your connection.";
+  if (err instanceof Anthropic.APIError) return `The API returned an error: ${err.message}`;
+  return err.message || String(err);
+}
+
+/* ---------- Citations: check IDs and build the answer ---------- */
+function parseAnswer(answer, citations, ids) {
+  const parts = [];
+  const inline = [];
+  const re = /\[([^\[\]\n]{1,120})\]/g;
+  let last = 0, m;
+  while ((m = re.exec(answer))) {
+    const tokens = m[1].split(/[,;]\s*/).map((t) => t.trim()).filter(Boolean);
+    if (!tokens.length || !tokens.every((t) => /^[\w.:-]+$/.test(t))) continue; // ordinary brackets
+    if (m.index > last) parts.push({ text: answer.slice(last, m.index) });
+    for (const t of tokens) { parts.push({ cite: t, valid: ids.has(t) }); inline.push(t); }
+    last = re.lastIndex;
+  }
+  if (last < answer.length) parts.push({ text: answer.slice(last) });
+  const all = [...new Set([...inline, ...citations])];
+  return { parts, valid: all.filter((id) => ids.has(id)), invalid: all.filter((id) => !ids.has(id)) };
+}
+
+/* ---------- Highlighting ---------- */
+function clearHighlights() {
+  doc.querySelectorAll(".hl, .pulse").forEach((el) => el.classList.remove("hl", "pulse"));
+}
+function highlight(ids, { scroll = true, pulse = false } = {}) {
+  clearHighlights();
+  const els = ids.map((id) => document.getElementById(id)).filter((el) => el && doc.contains(el));
+  els.forEach((el) => {
+    el.classList.add("hl");
+    if (pulse) { void el.offsetWidth; el.classList.add("pulse"); }
+  });
+  if (scroll && els[0]) els[0].scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+/* ---------- History ---------- */
+function citeButton(id, valid, onClick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "cite" + (valid ? "" : " invalid");
+  b.textContent = id;
+  b.dataset.cite = id;
+  if (valid) {
+    b.title = "Show this in the document";
+    b.addEventListener("click", (e) => { e.stopPropagation(); onClick(id); });
+  } else {
+    b.title = "This ID does not exist in the document";
+    b.disabled = false;
+    b.addEventListener("click", (e) => e.stopPropagation());
+  }
+  return b;
+}
+
+function renderHistory() {
+  const box = $("history");
+  box.innerHTML = "";
+  state.history.forEach((item, index) => {
+    const card = document.createElement("div");
+    card.className = "card" + (item.error ? "" : " answer") + (index === state.activeIndex ? " active" : "");
+    const q = document.createElement("div");
+    q.className = "q";
+    q.textContent = item.question;
+    card.append(q);
+
+    if (item.pending) {
+      const p = document.createElement("div");
+      p.innerHTML = '<span class="spinner"></span> <span class="muted">Asking the model…</span>';
+      card.append(p);
+    } else if (item.error) {
+      const e = document.createElement("div");
+      e.className = "error";
+      e.textContent = item.error;
+      card.append(e);
+    } else {
+      const a = document.createElement("div");
+      a.className = "a";
+      for (const part of item.parsed.parts) {
+        if (part.text != null) a.append(part.text);
+        else a.append(citeButton(part.cite, part.valid, (id) => { setActive(index, false); highlight([id], { pulse: true }); }));
+      }
+      card.append(a);
+      if (!item.parsed.valid.length && !item.parsed.invalid.length) {
+        const n = document.createElement("div");
+        n.className = "meta";
+        n.textContent = "No citations: the model found nothing in the document that answers this.";
+        card.append(n);
+      }
+      if (item.parsed.invalid.length) {
+        const w = document.createElement("div");
+        w.className = "warn";
+        w.textContent = `Flagged: ${item.parsed.invalid.join(", ")} ${item.parsed.invalid.length === 1 ? "is" : "are"} not in the document. Every citation is checked against the document's IDs, so made-up references are caught.`;
+        card.append(w);
+      }
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const cached = item.usage?.cache_read_input_tokens ? ` · ${item.usage.cache_read_input_tokens} tokens read from cache` : "";
+      meta.textContent = `${item.model} · ${item.parsed.valid.length} valid citation${item.parsed.valid.length === 1 ? "" : "s"}${cached}`;
+      card.append(meta);
+      card.addEventListener("click", () => setActive(index, true));
+    }
+    box.append(card);
+  });
+}
+
+function setActive(index, rehighlight) {
+  state.activeIndex = index;
+  document.querySelectorAll("#history .card").forEach((c, i) => c.classList.toggle("active", i === index));
+  if (rehighlight) highlight(state.history[index].parsed.valid);
+}
+
+/* ---------- Wiring ---------- */
+function refreshKeyState() {
+  const has = !!load(KEY_STORE);
+  $("keyState").textContent = has ? "Key saved" : "No key";
+  $("keyState").className = "keystate " + (has ? "ok" : "missing");
+  $("apiKey").placeholder = has ? "Paste a new key to replace" : "Anthropic API key (sk-ant-…)";
+}
+
+$("saveKey").addEventListener("click", () => {
+  const v = $("apiKey").value.trim();
+  store(KEY_STORE, v || null);
+  $("apiKey").value = "";
+  refreshKeyState();
+});
+$("apiKey").addEventListener("keydown", (e) => { if (e.key === "Enter") $("saveKey").click(); });
+
+const savedModel = load(MODEL_STORE);
+if (savedModel && [...$("model").options].some((o) => o.value === savedModel)) $("model").value = savedModel;
+$("model").addEventListener("change", () => store(MODEL_STORE, $("model").value));
+
+$("loadSample").addEventListener("click", loadSample);
+$("uploadBtn").addEventListener("click", () => $("fileInput").click());
+$("fileInput").addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  if (f) loadFile(f);
+  e.target.value = "";
+});
+$("showIds").addEventListener("change", (e) => doc.classList.toggle("show-ids", e.target.checked));
+
+$("download").addEventListener("click", () => {
+  const copy = doc.cloneNode(true);
+  copy.querySelectorAll(".id-badge").forEach((n) => n.remove());
+  copy.querySelectorAll("[data-chunk]").forEach((n) => { n.removeAttribute("data-chunk"); n.classList.remove("hl", "pulse"); if (!n.className) n.removeAttribute("class"); });
+  const title = state.name.replace(/[<>&]/g, "");
+  const html = `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>body{font:16px/1.6 system-ui,sans-serif;max-width:820px;margin:2em auto;padding:0 16px}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px 8px;text-align:left}img{max-width:100%}:target{background:#fff2a8}</style>\n</head>\n<body>\n${copy.innerHTML.trim()}\n</body>\n</html>\n`;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  a.download = (state.name.replace(/^Sample:\s*/, "").replace(/\.[^.]+$/, "").replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "") || "policy") + "-tagged.html";
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+});
+
+$("examples").addEventListener("click", (e) => {
+  if (e.target.tagName === "BUTTON") { $("question").value = e.target.textContent; $("question").focus(); }
+});
+$("question").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("askForm").requestSubmit();
+});
+
+$("askForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const question = $("question").value.trim();
+  if (!question) { $("question").focus(); return; }
+  const apiKey = load(KEY_STORE) || $("apiKey").value.trim();
+  if (!apiKey) { $("status").textContent = "Paste your Anthropic API key at the top first."; $("apiKey").focus(); return; }
+  if (!state.chunks.length) { $("status").textContent = "Load a document first."; return; }
+
+  const model = $("model").value;
+  const item = { question, pending: true };
+  state.history.unshift(item);
+  state.activeIndex = 0;
+  $("askBtn").disabled = true;
+  $("status").textContent = "";
+  renderHistory();
+  try {
+    const result = await askModel(question, model, apiKey);
+    Object.assign(item, { pending: false, model: result.model || model, usage: result.usage, parsed: parseAnswer(result.answer, result.citations, state.ids) });
+    renderHistory();
+    setActive(state.history.indexOf(item), false);
+    highlight(item.parsed.valid);
+    $("question").value = "";
+  } catch (err) {
+    Object.assign(item, { pending: false, error: friendlyError(err) });
+    renderHistory();
+  } finally {
+    $("askBtn").disabled = false;
+  }
+});
+
+refreshKeyState();
+loadSample();
+window.__policyDemo = { state, tagDocument, parseAnswer }; // for tests and curious visitors
+</script>
+</body>
+</html>
