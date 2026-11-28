@@ -468,15 +468,17 @@ function tagDocument(root) {
         ? values.map((v, i) => `${t.headers[i] || "Column " + (i + 1)}: ${v}`).join("; ")
         : values.join(" | ");
       el._badgeHost = cells[0];
-    } else {
+    }
+
+    const text = el._chunkText ?? ownText(el);
+    if (!text && tag !== "IMG") continue;   // skip empty paragraphs (and image-only ones) without using up a number
+
+    if (!type) {
       const [prefix, label] = TYPE_INFO[tag];
       type = label;
       typeCount[prefix] = (typeCount[prefix] || 0) + 1;
       id = local(prefix, typeCount[prefix]);
     }
-
-    const text = el._chunkText ?? ownText(el);
-    if (!text && tag !== "IMG") continue;   // skip empty paragraphs
 
     if (el.id) id = el.id; else el.id = unique(id);
     el.dataset.chunk = type;
