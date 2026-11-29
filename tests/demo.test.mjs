@@ -293,3 +293,28 @@ test("the example hybrid working docx is tagged", async () => {
   assert.ok(!all.includes("s5-p3"));
   await close();
 });
+
+test("simulate incorrect citation works with no API key and flags the fake ID", async () => {
+  const { page, requests, close } = await openPage({ withKey: false });
+  await page.click("#simulateBtn");
+  const card = page.locator("#history .card").first();
+  assert.equal(await card.locator(".cite.invalid").count(), 1);
+  const fake = await card.locator(".cite.invalid").textContent();
+  assert.equal(fake, "s10-p2", "a section number past the end of the document");
+  assert.match(await card.locator(".warn").textContent(), /s10-p2 is not in the document/);
+  assert.match(await card.locator(".meta").textContent(), /no API call/);
+  assert.equal(await page.locator("#doc .hl").count(), 1, "the real citation is still highlighted");
+  assert.equal(requests.length, 0);
+  await close();
+});
+
+test("simulate incorrect citation reuses the last real answer", async () => {
+  const { page, close } = await openPage({ reply: () => ({ answer: "It is £200 [s4-t1-r1].", citations: ["s4-t1-r1"] }) });
+  await ask(page, "Hotel limit in London?");
+  await page.click("#simulateBtn");
+  const card = page.locator("#history .card").first();
+  assert.match(await card.locator(".q").textContent(), /Hotel limit in London\? \(simulated\)/);
+  assert.deepEqual(await card.locator(".cite").allTextContents(), ["s4-t1-r1", "s10-p2"]);
+  assert.deepEqual(await page.$$eval("#doc .hl", (els) => els.map((e) => e.id)), ["s4-t1-r1"]);
+  await close();
+});

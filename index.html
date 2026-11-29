@@ -215,6 +215,7 @@
           </div>
           <div class="row">
             <button class="primary" id="askBtn" type="submit">Ask</button>
+            <button id="simulateBtn" type="button" title="Adds an answer that cites an ID which does not exist in the document. No API call is made.">Simulate incorrect citation</button>
             <span id="status" class="muted" aria-live="polite"></span>
           </div>
         </form>
@@ -326,7 +327,7 @@ function load(key) {
 /* ---------- Sample figure (inline SVG flowchart) ---------- */
 function sampleFigureSrc() {
   const steps = ["You submit", "Line manager approves", "Finance checks", "Paid in payroll"];
-  const w = 170, gap = 30, h = 60;
+  const w = 210, gap = 34, h = 60;
   let parts = "";
   steps.forEach((s, i) => {
     const x = 10 + i * (w + gap);
@@ -696,7 +697,9 @@ function renderHistory() {
       const meta = document.createElement("div");
       meta.className = "meta";
       const cached = item.usage?.cache_read_input_tokens ? ` · ${item.usage.cache_read_input_tokens} tokens read from cache` : "";
-      meta.textContent = `${item.model} · ${item.parsed.valid.length} valid citation${item.parsed.valid.length === 1 ? "" : "s"}${cached}`;
+      meta.textContent = item.simulated
+        ? "Simulated answer: no API call was made. The made-up citation shows what happens when a model cites an ID that is not in the document."
+        : `${item.model} · ${item.parsed.valid.length} valid citation${item.parsed.valid.length === 1 ? "" : "s"}${cached}`;
       card.append(meta);
       card.addEventListener("click", () => setActive(index, true));
     }
@@ -759,6 +762,42 @@ $("examples").addEventListener("click", (e) => {
 $("question").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("askForm").requestSubmit();
 });
+
+// Builds an answer that cites one real ID and one ID that does not exist, with no API call,
+// so the invalid-citation check can be shown on demand.
+function fakeId() {
+  const sections = state.chunks.map((c) => +(/^s(\d+)/.exec(c.id) || [])[1]).filter((n) => n >= 0);
+  const base = sections.length ? `s${Math.max(...sections) + 3}-p2` : `p-${state.chunks.length + 7}`;
+  let id = base, n = 2;
+  while (state.ids.has(id)) id = `${base}-${n++}`;
+  return id;
+}
+
+function simulateIncorrectCitation() {
+  if (!state.chunks.length) { $("status").textContent = "Load a document first."; return; }
+  const fake = fakeId();
+  const last = state.history.find((h) => h.parsed && !h.simulated && h.parsed.valid.length);
+  let question, answer, citations;
+  if (last) {
+    question = `${last.question} (simulated)`;
+    answer = `${last.parsed.parts.map((p) => (p.text != null ? p.text : `[${p.cite}]`)).join("").trim()} Further conditions are set out in clause [${fake}].`;
+    citations = [...last.parsed.valid, fake];
+  } else {
+    const real = state.chunks.find((c) => c.type === "paragraph" && !/^s0-/.test(c.id) && c.text.length > 40)
+      || state.chunks.find((c) => c.type === "paragraph") || state.chunks[0];
+    const sentence = real.text.split(/(?<=\.)\s/)[0];
+    question = "Simulated question (no API call)";
+    answer = `The policy says: "${sentence}" [${real.id}]. Further conditions are set out in clause [${fake}].`;
+    citations = [real.id, fake];
+  }
+  const item = { question, simulated: true, parsed: parseAnswer(answer, citations, state.ids) };
+  state.history.unshift(item);
+  renderHistory();
+  setActive(0, false);
+  highlight(item.parsed.valid);
+}
+
+$("simulateBtn").addEventListener("click", simulateIncorrectCitation);
 
 $("askForm").addEventListener("submit", async (e) => {
   e.preventDefault();
